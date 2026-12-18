@@ -52,7 +52,11 @@ test('no pending or disputed account can be read',async()=>{
 });
 test('refuse foreign row token and stale draft form',async()=>{
   const {open,run,s}=harness();
-  await open();await assert.rejects(run('open',{row:'bogus'}),/Refresh/);
+  await open();
+  const selected=s.open.token;
+  await assert.rejects(run('open',{row:'bogus'}),/Refresh/);
+  assert.equal(s.open,null);
+  await run('open',{row:selected});
   await assert.rejects(run('draft',{row:s.open.token,revision:'stale',text:'hi'}),/changed/);
 });
 test('refuse newer inbound email before draft',async()=>{
@@ -86,4 +90,40 @@ test('transport sends the v2 draft with an idempotency key and hides errors',asy
     return new Response('sensitive',{status:402});
   });
   await assert.rejects(send('/email/drafts',{}, {text:'example'},'unique'),/Billing approval/);
+});
+
+for(const p of ['google','microsoft']){
+  test(p+' renders verified conversation history and the saved reply as text',async()=>{
+    const {s,run,draft}=harness(p,(path,r)=>{
+      if(!path.startsWith('/email/threads/'))return r;
+      const original=r.messages[0];
+      return {...r,messages:[{...original,id:'previous',clean:{text:'Earlier <script>bad()</script>'}},original]};
+    },false);
+    await run('connect');await run('verify');await run('list');
+    await run('open',{row:s.messages[0].token});
+    const render=()=>emailPage({client:{profileId:'test'},p,s,address:'test@example.test',demo:false,workspaceShell:args=>args.body});
+    assert.match(render(),/Earlier &lt;script&gt;/);
+    assert.match(render(),/id="reply-text"/);
+    await draft();
+    assert.match(render(),/Reply saved this session/);
+    assert.match(render(),/Thank you\./);
+    assert.doesNotMatch(render(),/id="reply-text"/);
+  });
+}
+test('rejects foreign conversation history and does not keep the previous reply open',async()=>{
+  const {s,run}=harness('google',(path,r)=>path.startsWith('/email/threads/')?
+    {...r,messages:[...r.messages,{...r.messages[0],accountId:'foreign'}]}:r,false);
+  await run('connect');await run('verify');await run('list');
+  await assert.rejects(run('open',{row:s.messages[0].token}),/did not match/);
+  assert.equal(s.open,null);
+});
+test('thread unavailable still allows verified individual message',async()=>{
+  const {s,run}=harness('google',(path,r)=>{
+    if(path.startsWith('/email/threads/'))throw Error('unavailable');
+    return r;
+  },false);
+  await run('connect');await run('verify');await run('list');
+  await run('open',{row:s.messages[0].token});
+  assert.ok(s.open.text);
+  assert.equal(s.open.history,undefined);
 });

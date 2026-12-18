@@ -19,6 +19,8 @@ export function demoMailbox(profileId,platform,username) {
     if(path==='/connections/'+conn.id)return {...conn,status:'connected',accountIds:[accountId]};
     if(path==='/accounts/'+accountId)return {id:accountId,profileId,platform,username,status:'connected',isActive:true,needsReconnection:false,requestedScopeAreas:['email']};
     if(path==='/email/messages')return {data:rows.filter(r=>!q.from||r.from.email===q.from),pagination:{hasMore:false}};
+    const selected=rows.find(r=>path==='/email/threads/'+r.threadId);
+    if(selected)return {id:selected.threadId,accountId,provider:platform,messages:[selected]};
     const row=rows.find(r=>path==='/email/messages/'+r.id || body?.inReplyTo===r.id);
     if(!row)throw Error('Unknown fixture operation');
     if(path==='/email/drafts')return {id:'draft-'+row.id,accountId,provider:platform,threadId:row.threadId,kind:'reply',object:'draft',inReplyTo:row.id};

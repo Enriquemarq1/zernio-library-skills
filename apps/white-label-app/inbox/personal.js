@@ -67,8 +67,6 @@ function agencyList(u){
 }
 // Metadata only. Don't guess across mailboxes or bypass pending OAuth.
 async function refreshAccounts(u, provider) {
-  if (u.busy) throw new MailNotice('Wait for the current request and refresh.');
-  u.busy=true;
   try {
     const profileId=u.client.profileId;
     u.accounts=await profileAccounts(u.call,profileId);
@@ -106,7 +104,7 @@ async function refreshAccounts(u, provider) {
   } catch {
     u.accounts=[];
     u.accountsError=true;
-  } finally {u.busy=false}
+  }
 }
 
 function mailOption(u,p,name){
@@ -192,9 +190,37 @@ async function loadProfiles(call,cursor){
   return {rows,next:r.pagination?.nextCursor};
 }
 
+// Serialize account discovery and mail actions per session. A navigation can
+// abort the response without stopping the upstream call. Release on settlement
+// of the work itself, even on failure, rather than on the response finish event.
+function mailboxRoute(handler){
+  return async (req,res,next)=>{
+    const u=res.locals.u;
+    const previous=u.mailTail;
+    const {promise,resolve}=Promise.withResolvers();
+    u.mailTail=promise;
+    try {
+      await previous;
+      if(res.destroyed)return;
+      if(u.ended||u.until<=Date.now())return res.redirect(303,'/');
+      if(req.method==='POST')u.error=null;
+      await handler(req,res);
+    } catch(err){
+      if(!res.destroyed)next(err);
+    } finally {
+      if(u.mailTail===promise)delete u.mailTail;
+      resolve();
+    }
+  };
+}
+
 export function personalApp(makeCall=transport, owner=null) {
   const app=express(), sessions=new Map();
-  const discard=id=>{sessions.get(id)?.release?.();sessions.delete(id)};
+  const discard=id=>{
+    const u=sessions.get(id);
+    if(u){u.ended=true;u.release?.();}
+    sessions.delete(id);
+  };
   const expire=()=>{for(const [id,u] of sessions) if(u.until<=Date.now()) discard(id)};
   const timer=setInterval(expire,30000);timer.unref();
   app.locals.close=()=>{clearInterval(timer);for(const id of sessions.keys())discard(id)};
@@ -223,9 +249,12 @@ export function personalApp(makeCall=transport, owner=null) {
     if(req.method==='POST'){
       if(u.csrf!==req.body.csrf)return res.sendStatus(403);
       if(req.path==='/end'){discard(id);res.clearCookie(name);return res.redirect(303,'/')}
-      if(u.busy)return res.sendStatus(409);
-      u.busy=true;u.error=null;
-      res.once('finish',()=>{u.busy=false});
+      if(!req.path.startsWith('/w/'+u.client?.profileId+'/inbox/mail/')){
+        if(u.busy)return res.sendStatus(409);
+        u.busy=true;u.error=null;
+        const unlock=()=>{u.busy=false};
+        res.once('close',unlock);
+      }
     }
     res.locals.u=u;
     if(owner && req.path==='/' && req.method==='GET' && owner.invite && req.query.open===owner.invite){
@@ -237,12 +266,12 @@ export function personalApp(makeCall=transport, owner=null) {
     }
     next();
   });
-  app.get('/',async(req,res)=>{
+  app.get('/',mailboxRoute(async(req,res)=>{
     const u=res.locals.u;
     if(u.client)await refreshAccounts(u);
     if(u.client)workspacePolicy(res);
     res.send(home(u));
-  });
+  }));
   app.use((req,res,next)=>{
     const u=res.locals.u;
     if(!u.client)return next();
@@ -283,21 +312,22 @@ export function personalApp(makeCall=transport, owner=null) {
     if(!u.client||req.params.profileId!==u.client.profileId||!providers.has(p))return res.sendStatus(404);
     res.locals.back=pathFor(u.client,p);next();
   });
-  app.get(root,async(req,res)=>{
+  app.get(root,mailboxRoute(async(req,res)=>{
     const u=res.locals.u,p=req.params.provider;
     await refreshAccounts(u,p);
     res.send(inbox(u,p));
-  });
+  }));
   app.get(root+'/authorize',(req,res)=>{
     const s=res.locals.u[req.params.provider];
-    if(!s.pending||!s.login)return res.sendStatus(409);
+    if(!s.pending||!s.login)return res.redirect(303,res.locals.back);
     res.redirect(303,s.login);
   });
-  app.post(root+'/:action',async(req,res)=>{
+  app.post(root+'/:action',mailboxRoute(async(req,res)=>{
     const u=res.locals.u,p=req.params.provider,s=u[p];
     let action=req.params.action;
     if(action==='start'){
-      if(s.pending||s.account||!['existing','connect'].includes(req.body.mode)||typeof req.body.address!=='string'||req.body.address.length>100)return res.sendStatus(409);
+      if(s.pending||s.account)return res.redirect(303,res.locals.back);
+      if(!['existing','connect'].includes(req.body.mode)||typeof req.body.address!=='string'||req.body.address.length>100)throw new MailNotice('Check the mailbox address and try again.');
       s.manual=true;s.address=req.body.address.trim().toLowerCase();action=req.body.mode;
     } else if(!['clear','verify','list','more','open','draft'].includes(action))return res.sendStatus(404);
     if(action==='clear'){
@@ -307,7 +337,7 @@ export function personalApp(makeCall=transport, owner=null) {
       s.login=s.pending?login:null;
     }
     res.redirect(303,res.locals.back);
-  });
+  }));
   app.use((err,req,res,next)=>{
     if(!res.locals.u)return res.status(400).send('Invalid request');
     res.locals.u.error=err instanceof MailNotice?err.message:'Could not confirm this step. Check the connection or mailbox before retrying.';

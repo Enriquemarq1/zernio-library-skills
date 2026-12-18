@@ -59,7 +59,7 @@ export function transport(key, request = fetch) {
 }
 
 export function newSession() {
-  return { csrf: randomUUID(), saved: new Set(), messages: [], busy: false };
+  return { csrf: randomUUID(), saved: new Map(), messages: [], busy: false };
 }
 
 export async function act(s, action, data, { profileId, provider, address, returnURL, call, demo }) {
@@ -69,6 +69,7 @@ export async function act(s, action, data, { profileId, provider, address, retur
   s.busy = true;
   try {
     if (action === 'clear') {
+      s.saved.clear();
       Object.assign(s, { account: null, pending: null, open: null, messages: [], next: null, loaded: false, csrf: randomUUID() });
       return;
     }
@@ -115,7 +116,7 @@ export async function act(s, action, data, { profileId, provider, address, retur
     const accountId = s.account;
     check(accountId, 'Connect this mailbox first.');
     try { await verify(accountId); }
-    catch (e) { s.messages = []; s.open = s.account = s.next = null; throw e; }
+    catch (e) { s.messages = []; s.saved.clear(); s.open = s.account = s.next = null; throw e; }
     const belongs = m => m && validId(m.id) && validId(m.threadId) && m.provider === provider &&
       m.accountId === accountId && lower(m.from?.email);
     if (action === 'list' || action === 'more') {
@@ -136,9 +137,33 @@ export async function act(s, action, data, { profileId, provider, address, retur
       if (action === 'list') s.open = null;
       return;
     }
+    if(action==='open')s.open=null;
     const row = s.messages.find(m => m.token === data.row);
     check(row && ['open', 'draft'].includes(action), 'Refresh the inbox and select a message.');
-    const m = await call('/email/messages/' + part(row.id), {accountId, clean: true});
+    // Prefer the real conversation. Some providers cannot return history;
+    // in that case show only the independently verified selected message.
+    let m, history, hasDrafts=false;
+    if(action==='open' && !demo){
+      let thread;
+      try {thread=await call('/email/threads/'+part(row.thread),{accountId,clean:true});}
+      catch { /* Fall back to the message endpoint below. */ }
+      if(thread){
+        check(thread.id===row.thread && thread.accountId===accountId && thread.provider===provider &&
+          Array.isArray(thread.messages) && thread.messages.every(item=>belongs(item)&&item.threadId===row.thread),
+          'The conversation did not match this mailbox. Refresh the inbox.');
+        m=thread.messages.find(item=>item.id===row.id);
+        check(m,'The selected message is no longer in this conversation. Refresh the inbox.');
+        hasDrafts=thread.hasDrafts===true;
+        history=thread.messages.filter(item=>item.id!==row.id)
+          .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))
+          .map(item=>({
+            name:lower(item.from.email)===expected?'You':item.from.name||item.from.email,
+            date:item.date, draft:!!item.draftId||item.folders?.includes('drafts'),
+            text:item.clean?.text?.trim()||item.text?.trim()||'Open the original email to see this content.'
+          }));
+      }
+    }
+    m ??= await call('/email/messages/' + part(row.id), {accountId, clean: true});
     check(belongs(m) && m.id === row.id && m.threadId === row.thread && lower(m.from.email) === row.sender,
       'The sender or thread did not match this mailbox.');
     const text = m.clean?.text;
@@ -146,7 +171,7 @@ export async function act(s, action, data, { profileId, provider, address, retur
       'Clean message text unavailable. Inspect this email in the original inbox.');
     const stamp = createHash('sha256').update(JSON.stringify([profileId,provider,accountId,row.id,row.thread,row.sender])).digest('hex');
     if (action === 'open') {
-      s.open = {...row, text, stamp, revision: randomUUID(), sample: demo ? m.sample : ''};
+      s.open = {...row, text, stamp, history, hasDrafts, revision: randomUUID(), sample: demo ? m.sample : ''};
       return;
     }
     check(s.open?.stamp === stamp && s.open.revision === data.revision && text === s.open.text,
@@ -165,6 +190,6 @@ export async function act(s, action, data, { profileId, provider, address, retur
     check(draft.accountId === accountId && draft.provider === provider && draft.object === 'draft' &&
       draft.kind === 'reply' && draft.inReplyTo === row.id && draft.threadId === row.thread && validId(draft.id),
       'Could not verify this draft. Check the original mailbox before retrying.');
-    s.saved.add(stamp);
+    s.saved.set(stamp,data.text.trim());
   } finally { s.busy = false; }
 }

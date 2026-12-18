@@ -13,6 +13,7 @@ async function setup(t,p='google',wrong=false){
     assert.equal(key,'sample-key');
     return async (path,q,b,id)=>{
       events.push({path,q,b,id});
+      await state.before?.(path);
       if(path==='/profiles')return {data:[{id:profileId,name:'Clinic'}]};
       if(path==='/accounts'&&!q.platform){
         if(state.offline)throw Error('offline');
@@ -30,8 +31,8 @@ async function setup(t,p='google',wrong=false){
   t.after(()=>{srv.close();app.locals.close()});
   const origin='http://127.0.0.1:'+srv.address().port;
   let cookie='',csrf;
-  async function get(url,fields,code=200){
-    const r=await fetch(origin+url,{redirect:'manual',headers:{cookie,origin},
+  async function get(url,fields,code=200,signal){
+    const r=await fetch(origin+url,{signal,redirect:'manual',headers:{cookie,origin},
       ...(fields?{method:'POST',body:new URLSearchParams({csrf,...fields})}:{})});
     const body=await r.text();
     assert.equal(r.status,code,url+' '+body.slice(0,100));
@@ -136,5 +137,38 @@ for(const p of ['google','microsoft']){
     assert.match(await get(path),/Load messages/);
     assert.ok(events.some(e=>e.path.startsWith('/connections/')));
     assert.equal(events.filter(e=>e.b).length,1);
+  });
+}
+
+for(const interrupted of [false,true]){
+  test('mail opens after '+(interrupted?'cancelling':'overlapping')+' a slow request',async t=>{
+    const {get,post,path,state,account}=await setup(t);
+    state.rows=[account];
+    await get(path);
+    await post(path+'/list');
+    const tokens=[...(await get(path)).matchAll(/name="row" value="([^"]+)"/g)].map(m=>m[1]);
+    const started=Promise.withResolvers(),release=Promise.withResolvers();
+    const controller=new AbortController();
+    state.before=async endpoint=>{
+      if(!endpoint.startsWith('/email/'))return;
+      state.before=null;
+      started.resolve();
+      await release.promise;
+    };
+    const first=get(path+'/open',{row:tokens[0]},303,controller.signal);
+    await started.promise;
+    if(interrupted){
+      controller.abort();
+      await assert.rejects(first,{name:'AbortError'});
+      await new Promise(resolve=>setTimeout(resolve,30));
+    }
+    const next=post(path+'/open',{row:tokens[1]});
+    setTimeout(release.resolve,50);
+    assert.equal(await next,path);
+    if(!interrupted)await first;
+    const body=await get(path);
+    assert.match(body,/id="reply-text"/);
+    assert.match(body,/Updated brochure/);
+    assert.ok(body.includes('name="row" value="'+tokens[1]+'"><input type="hidden" name="revision"'));
   });
 }

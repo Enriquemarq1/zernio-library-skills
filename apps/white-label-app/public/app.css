@@ -1426,3 +1426,8 @@ a.cal-pill:hover { background: var(--cream); color: var(--text); }
   .rail .switcher { min-width: 192px; }
   .topbar .actions { max-width: 100%; flex-wrap: wrap; }
 }
+.mail-history { border-top:1px solid var(--line); margin-top:10px; padding:10px 0; }
+.mail-history summary { cursor:pointer; font-weight:500; overflow-wrap:anywhere; }
+.mail-history summary .sub { margin-left:8px; }
+.mail-history .mail-text { margin-top:10px; }
+.email-inbox .convo-foot { max-height:55%; overflow:auto; overflow-wrap:anywhere; }

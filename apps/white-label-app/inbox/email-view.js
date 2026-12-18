@@ -51,18 +51,26 @@ export function emailPage({client,p,s,address,demo,workspaceShell,personal=false
         ${button('list',s.loaded?'Refresh':'Load messages',s.loaded?'ghost':'primary')}</div>
       ${list || `<div class="sub mail-pad">${s.loaded?'No messages to show.':'Load your newest conversations.'}</div>`}
       ${s.next?button('more','Load more','ghost'):''}</div>`;
+    const history=m && !demo && (m.history===undefined
+      ? '<p class="sub">History unavailable. Showing the selected email only.</p>'
+      : m.history.map(item=>`<details class="mail-history">
+          <summary>${item.draft?'Draft · ':''}${esc(item.name)} <span class="sub">${esc(ago(item.date))}</span></summary>
+          <div class="mail-text">${esc(item.text)}</div></details>`).join(''));
     const draft=m && (s.saved.has(m.stamp)
-      ? note('ok',demo?'Simulated draft saved':'Draft saved in '+provider,demo?'This example stays in the rehearsal.':'Check the same conversation in Drafts. Nothing was sent.')
+      ? note('ok',demo?'Simulated draft saved':'Draft saved in '+provider,demo?'This example stays in the rehearsal.':'Check the same conversation in Drafts. Nothing was sent.')+
+        `<details class="mail-history"><summary>Reply saved this session</summary><div class="mail-text">${esc(s.saved.get(m.stamp))}</div></details>`
       : form('draft',hidden('row',m.token)+hidden('revision',m.revision)+`
-      <label class="label" for="reply-text">Reply draft</label>
+      ${m.hasDrafts?'<p class="sub">This conversation already has a draft. Saving here creates a separate draft.</p>':''}
+      <label class="label" for="reply-text">Reply to ${esc(m.sender)}</label>
       <textarea required class="input" name="text" id="reply-text" rows="3" maxlength="4000" placeholder="Write your reply…">${esc(demo?m.sample:'')}</textarea>
       <div class="row row-wrap mail-filters"><span class="sub">${demo?'Editable example':'For review in '+provider} · Never sent</span><div class="spacer"></div>
         <button class="btn btn-primary">${demo?'Simulate saving draft':'Save draft in '+provider}</button></div>`));
     const detail=m?`<div class="convo">
         <div class="convo-head">${mailIcon(p)}<div class="mail-identity"><div class="h3">${esc(m.subject)}</div><div class="sub">${esc(m.name)} · ${esc(m.sender)}</div></div></div>
-        <div class="convo-body"><div class="mail-text">${esc(m.text)}</div></div>
+        <div class="convo-body"><div class="mail-text">${esc(m.text)}</div>
+        ${history?`<section><h3 class="label">In this conversation</h3>${history}</section>`:''}</div>
         <div class="convo-foot">${draft}</div></div>`:
-      `<div class="convo"><div class="convo-empty">${empty('Select a conversation','Open the latest email in a thread to prepare a reply.')}</div></div>`;
+      `<div class="convo"><div class="convo-empty">${empty('Select a conversation','Open an email to review the conversation and draft a reply.')}</div></div>`;
     content=`<div class="inbox email-inbox">${rowPane}${detail}</div>`;
   }
   return workspaceShell({client,tab:'inbox',subtitle:provider+(s.account?' · '+esc(address):' · Email'),
