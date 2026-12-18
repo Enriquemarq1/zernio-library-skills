@@ -147,7 +147,7 @@ const rail = ({ active, client, clientList = [], counts = {} }) => {
       <span class="caret">${icon('updown', 16)}</span>
     </div>
     <select class="js-switch" id="ws" aria-label="Switch workspace">
-      <option value="/"${!client ? ' selected' : ''}>All clients · ${esc(BRAND.name)}</option>
+      <option value="${client?.personalInbox ? '/workspaces' : '/'}"${!client ? ' selected' : ''}>All clients · ${esc(BRAND.name)}</option>
       ${clientList
         .map(
           // `active` is a tab slug inside a workspace but a path ("/") on agency
@@ -181,7 +181,7 @@ const rail = ({ active, client, clientList = [], counts = {} }) => {
   <div class="rail-group">
     <span class="label">Agency</span>
     <nav aria-label="Agency">
-      ${AGENCY_NAV.map(
+      ${AGENCY_NAV.map(([h,l,i])=>[client?.personalInbox && h==='/'?'/workspaces':h,l,i]).map(
         ([href, label, ic]) =>
           `<a href="${href}"${!client && href === active ? ' aria-current="page"' : ''}>
             <span class="ico">${icon(ic, 17)}</span>${label}${
@@ -196,7 +196,7 @@ const rail = ({ active, client, clientList = [], counts = {} }) => {
       client
         ? `<a class="pill-dark" href="/c/${esc(client.profileId)}/report" target="_blank" rel="noopener">
             ${icon('report', 16)} Client report <span class="ext">${icon('ext', 13)}</span></a>
-          <a class="icon-btn" href="/" aria-label="All clients" title="All clients">${icon('grid', 17)}</a>`
+          <a class="icon-btn" href="${client.personalInbox?'/workspaces':'/'}" aria-label="All clients" title="All clients">${icon('grid', 17)}</a>`
         : `<a class="pill-dark" href="/events">${icon('bolt', 16)} Activity log</a>`
     }
   </div>
@@ -207,7 +207,7 @@ const rail = ({ active, client, clientList = [], counts = {} }) => {
 export const app = ({
   title, subtitle, actions = '', body, active = '/', client = null,
   clientList = [], counts = {}, tabsFor = null,
-}) => `<!doctype html><html lang="en"><head>${head(title)}</head><body>
+}) => `<!doctype html><html lang="en"><head>${head(title)}${client?.personalInbox?'<link rel="stylesheet" href="/personal.css">':''}</head><body>
 <div class="app">
   ${rail({ active, client, clientList, counts })}
   <main class="main">
@@ -531,6 +531,19 @@ export const zcard = (title, body, { meta = '', sub = '' } = {}) => `<div class=
 </div>`;
 
 export const SCRIPT = `<script>
+// Recheck the pending connection once on return from hosted consent.
+// No polling, no implicit mail reads or new authorization requests.
+const authLink = document.querySelector('[data-mail-authorization]');
+authLink?.addEventListener('click', () => {
+  const onReturn = () => {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', onReturn);
+    window.removeEventListener('focus', onReturn);
+    location.reload();
+  };
+  document.addEventListener('visibilitychange', onReturn);
+  window.addEventListener('focus', onReturn);
+});
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('.js-copy');
   if (!b) return;

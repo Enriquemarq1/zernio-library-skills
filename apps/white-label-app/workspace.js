@@ -32,6 +32,12 @@ export const currentKey = () => {
   return c.key || process.env.ZERNIO_API_KEY;
 };
 
+// The local inbox can also receive a session-only key. It never reads another workspace's key.
+export function inInbox(client, key, fn) {
+  if (!client?.profileId || !key) throw new Error('Missing inbox connection.');
+  return als.run({client, key, platforms: platformsOf(client), personal: true}, fn);
+}
+
 export function runInWorkspace(client, fn) {
   let key, keyError;
   if (client?.keyFile) {

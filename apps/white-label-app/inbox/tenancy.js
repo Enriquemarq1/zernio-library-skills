@@ -3,6 +3,7 @@
 // account; that account must belong to the workspace's profile according to Zernio's own account list for
 // that profile — never according to an id the browser supplied. The API key sees the whole team, so this
 // check is what keeps one client's conversations out of another client's pages.
+import { current } from '../workspace.js';
 import { listAccounts } from '../zernio.js';
 
 const TTL_MS = 30_000;
@@ -16,12 +17,13 @@ export class AccessDenied extends Error {
 }
 
 export async function workspaceAccounts(profileId, { fresh = false } = {}) {
-  const hit = cache.get(profileId);
+  const personal=current().personal;
+  const hit = !personal && cache.get(profileId);
   if (!fresh && hit && Date.now() - hit.at < TTL_MS) return hit.accounts;
   const accounts = await listAccounts(profileId);
   // Zernio returns accounts for the requested profile; keep only rows that say so, in case a filter is ignored.
-  const own = accounts.filter((a) => !a.profileId || String(a.profileId?._id ?? a.profileId) === profileId);
-  cache.set(profileId, { at: Date.now(), accounts: own });
+  const own = accounts.filter((a) => (!personal && !a.profileId) || String(a.profileId?._id ?? a.profileId) === profileId);
+  if (!personal) cache.set(profileId, { at: Date.now(), accounts: own });
   return own;
 }
 

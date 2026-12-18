@@ -1,0 +1,42 @@
+.personal .whoami{display:flex;gap:12px;align-items:center;padding:10px 8px 22px;font-size:15px}
+.whoami img{border-radius:10px}
+.personal .privacy{margin-top:auto;padding:12px}
+.content .setup{margin:clamp(16px,8vh,90px) auto;width:100%;max-width:490px;display:grid;gap:18px;padding:clamp(20px,4vw,36px);box-shadow:0 8px 38px #29211909}
+.setup h2{font-size:24px;line-height:1.18;letter-spacing:-.65px}
+.setup p,.personal .privacy{line-height:1.55}
+.setup form,.setup label{display:grid;gap:12px;min-width:0}
+.setup label{font-weight:550;font-size:13px;gap:7px}
+.setup input,.setup select{min-width:0;max-width:100%;width:100%;font-weight:400}
+.setup .btn,.setup .input{min-height:42px}
+.setup .mail-icon{width:28px;height:26px}
+.setup .providers{display:flex;gap:14px}
+.mail-option{display:flex;align-items:center;gap:10px;padding:16px;border:1px solid var(--line);border-radius:10px;font-size:14px;flex-wrap:wrap}
+.mail-option > span:last-child{margin-left:auto;color:var(--text-2);font-size:13px}
+.mail-option:hover{background:var(--hover)}
+.personal .titles,.personal .titles .sub,.content .setup,.personal .mail-text{overflow-wrap:anywhere;min-width:0}
+@media(max-width:760px){
+.personal .rail{display:none}
+.personal .app{display:block;background:var(--bg)}
+.personal .content{padding:12px}
+.personal .topbar{height:auto;display:flex;flex-wrap:wrap;padding:14px;gap:8px}
+.personal .actions{display:block}
+.setup .btn{white-space:normal}
+.content .setup{margin-top:10px}
+}
+.content .connections{max-width:1000px;padding:12px 0}
+.content .channel-head{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:34px}
+.content .channel-head h2{font-size:28px;letter-spacing:-.7px;margin-bottom:6px}
+.content .channel-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));gap:14px;margin:12px 0 28px}
+.content .connections .mail-option{min-height:78px;min-width:0;overflow-wrap:anywhere}
+.content .connections .mail-icon{width:23px;height:23px}
+.content .connections h3+p{margin:10px 0 24px}
+.content .connections .mail-option span.idx{margin-left:0}
+.content .connections .mail-option > span:last-child{white-space:nowrap}
+.personal .back-home{display:none}
+@media (max-width:760px){.personal .back-home{display:inline-flex;margin-bottom:12px}.content .channel-head{margin-bottom:20px}}
+
+.mailbox-info{min-width:0;flex:1 1 160px}
+.mailbox-info .row{gap:8px}
+.mailbox-info p{margin-top:6px;overflow-wrap:anywhere}
+.mailbox-option .mail-icon{flex-shrink:0}
+.setup form button{overflow-wrap:anywhere;white-space:normal}

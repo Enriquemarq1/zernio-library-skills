@@ -92,15 +92,15 @@ export async function listConversationsPage({ profileId, accountId, cursor, limi
 }
 
 // Follow cursors up to maxPages; dedupe by account+conversation; newest activity first.
-export async function listConversations({ profileId, accountIds, maxPages = 10, limit = 50 }) {
+export async function listConversations({ profileId, accountIds, maxPages = 10, limit = 50, fromCursor, accountId }) {
   const seen = new Map();
   const failed = new Map();
   const skipped = new Map(); // meta.accountsSkipped: platform not supported by the list, or account not enabled for it
-  let cursor = null;
+  let cursor = fromCursor || null;
   let pages = 0;
   let truncated = false;
   do {
-    const page = await listConversationsPage({ profileId, cursor, limit });
+    const page = await listConversationsPage({ profileId, cursor, limit, accountId });
     for (const c of page.items) if (!accountIds || accountIds.has(c.accountId)) seen.set(`${c.accountId}:${c.id}`, c);
     for (const f of page.failedAccounts) if (!accountIds || accountIds.has(f.accountId)) failed.set(f.accountId, f);
     for (const k of page.skippedAccounts) if (k?.accountId && (!accountIds || accountIds.has(k.accountId))) skipped.set(k.accountId, { accountId: k.accountId, platform: k.platform ?? null });
@@ -109,7 +109,7 @@ export async function listConversations({ profileId, accountIds, maxPages = 10, 
     if (cursor && pages >= maxPages) { truncated = true; break; }
   } while (cursor);
   const items = [...seen.values()].sort((a, b) => String(b.updatedTime ?? '').localeCompare(String(a.updatedTime ?? '')));
-  return { items, failedAccounts: [...failed.values()], skippedAccounts: [...skipped.values()], truncated, pages };
+  return { items, failedAccounts: [...failed.values()], skippedAccounts: [...skipped.values()], truncated, pages, nextCursor:cursor };
 }
 
 // One history page. Pages are not universally chronological: order for display without touching cursors.

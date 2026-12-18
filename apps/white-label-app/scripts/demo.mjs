@@ -17,18 +17,23 @@ const ahead = (d, h = 10) => iso(Date.now() + d * DAY + (h - 10) * 36e5);
 const date = (ms) => iso(ms).slice(0, 10);
 const from30 = date(Date.now() - 29 * DAY);
 
+// A standalone recording workspace runs entirely against the existing fixtures.
+const showcase = process.argv.includes('--showcase');
+const workspaceName = (process.argv.find(v => v.startsWith('--name=')) || '').slice(7).trim().slice(0,60) || 'Creator Studio';
+const label = s => showcase ? s : 'Harbour Dental';
 const CLIENTS = [
-  { name: 'Harbour Dental', profileId: 'demo_harbour', adAccountId: 'act_demo_harbour' },
+  { name: label(workspaceName), profileId: showcase ? 'demo_creator' : 'demo_harbour', adAccountId: 'act_demo_harbour' },
   { name: 'Northside Bakery', profileId: 'demo_bakery' },
   { name: 'Summit Fitness', profileId: 'demo_summit' },
 ];
 const [H, B, S] = CLIENTS.map((c) => c.profileId);
+if (showcase) CLIENTS.splice(1);
 
 const accounts = [
-  { _id: 'h_ig', platform: 'instagram', username: 'harbour.dental.demo', profileId: H },
-  { _id: 'h_fb', platform: 'facebook', username: 'Harbour Dental', profileId: H },
-  { _id: 'h_li', platform: 'linkedin', username: 'Harbour Dental', profileId: H },
-  { _id: 'h_ads', platform: 'metaads', username: 'Harbour Dental Ads', profileId: H },
+  { _id: 'h_ig', platform: 'instagram', username: showcase ? 'creator.demo' : 'harbour.dental.demo', profileId: H },
+  { _id: 'h_fb', platform: 'facebook', username: label(workspaceName), profileId: H },
+  { _id: 'h_li', platform: 'linkedin', username: label(workspaceName), profileId: H },
+  { _id: 'h_ads', platform: 'metaads', username: (showcase ? 'Creator Ads' : 'Harbour Dental Ads'), profileId: H },
   { _id: 'b_ig', platform: 'instagram', username: 'northside.bakery.demo', profileId: B },
   { _id: 'b_tt', platform: 'tiktok', username: 'northside.bakery.demo', profileId: B },
   { _id: 's_ig', platform: 'instagram', username: 'summit.fit.demo', profileId: S },
@@ -38,7 +43,7 @@ const accounts = [
 const conversations = [
   { id: 'hc1', accountId: 'h_ig', platform: 'instagram', participantName: 'Maya R.', lastMessage: 'Do you have anything open Saturday morning?', updatedTime: ago(0, 9), unreadCount: 1 },
   { id: 'hc2', accountId: 'h_fb', platform: 'facebook', participantName: 'Tom B.', lastMessage: 'Thanks, see you Thursday!', updatedTime: ago(1), unreadCount: 0 },
-  { id: 'hc3', accountId: 'h_ig', platform: 'instagram', participantName: 'Lena K.', lastMessage: 'How much is whitening?', updatedTime: ago(2), unreadCount: 1 },
+  { id: 'hc3', accountId: 'h_ig', platform: 'instagram', participantName: 'Lena K.', lastMessage: (showcase ? 'Is the workshop replay available?' : 'How much is whitening?'), updatedTime: ago(2), unreadCount: 1 },
   { id: 'bc1', accountId: 'b_ig', platform: 'instagram', participantName: 'Chris P.', lastMessage: 'Can I order a cake for Friday?', updatedTime: ago(0, 8), unreadCount: 1 },
 ];
 const messages = {
@@ -46,11 +51,11 @@ const messages = {
     { id: 'hm1', message: 'Hi! Do you have anything open Saturday morning?', direction: 'incoming', createdAt: ago(0, 9) },
   ],
   'h_fb:hc2': [
-    { id: 'hm2', message: 'Can I move my cleaning to Thursday?', direction: 'incoming', createdAt: ago(1, 8) },
+    { id: 'hm2', message: (showcase ? 'Can I move our call to Thursday?' : 'Can I move my cleaning to Thursday?'), direction: 'incoming', createdAt: ago(1, 8) },
     { id: 'hm3', message: 'Of course. Thursday 4 pm is yours.', direction: 'outgoing', createdAt: ago(1, 9) },
     { id: 'hm4', message: 'Thanks, see you Thursday!', direction: 'incoming', createdAt: ago(1) },
   ],
-  'h_ig:hc3': [{ id: 'hm5', message: 'How much is whitening?', direction: 'incoming', createdAt: ago(2) }],
+  'h_ig:hc3': [{ id: 'hm5', message: (showcase ? 'Is the workshop replay available?' : 'How much is whitening?'), direction: 'incoming', createdAt: ago(2) }],
   'b_ig:bc1': [{ id: 'bm1', message: 'Can I order a cake for Friday?', direction: 'incoming', createdAt: ago(0, 8) }],
 };
 
@@ -85,10 +90,10 @@ const ad = (id, name, metrics, status = 'active') => ({
 });
 
 const harbourPosts = [
-  analyticsPost('hp1', 'instagram', 'carousel', '5 signs it is time for a check-up', 3, { impressions: 9800, reach: 7200, likes: 640, comments: 58, shares: 41, saves: 120, engagementRate: 8.8 }),
-  analyticsPost('hp2', 'instagram', 'video', 'Meet Dr. Ana: a day at the clinic', 8, { impressions: 12400, reach: 9100, views: 8800, likes: 710, comments: 64, shares: 52, engagementRate: 6.7 }),
-  analyticsPost('hp3', 'facebook', 'image', 'Saturday appointments are back', 12, { impressions: 6100, reach: 4300, likes: 220, comments: 31, shares: 18, clicks: 140, engagementRate: 4.4 }),
-  analyticsPost('hp4', 'linkedin', 'text', 'We are hiring a dental hygienist', 17, { impressions: 3900, reach: 2600, likes: 96, comments: 12, shares: 9, clicks: 210, engagementRate: 3.0 }),
+  analyticsPost('hp1', 'instagram', 'carousel', (showcase ? '5 ways to automate your weekly report' : '5 signs it is time for a check-up'), 3, { impressions: 9800, reach: 7200, likes: 640, comments: 58, shares: 41, saves: 120, engagementRate: 8.8 }),
+  analyticsPost('hp2', 'instagram', 'video', (showcase ? 'A day building an AI workspace' : 'Meet Dr. Ana: a day at the clinic'), 8, { impressions: 12400, reach: 9100, views: 8800, likes: 710, comments: 64, shares: 52, engagementRate: 6.7 }),
+  analyticsPost('hp3', 'facebook', 'image', (showcase ? 'Saturday workshops are back' : 'Saturday appointments are back'), 12, { impressions: 6100, reach: 4300, likes: 220, comments: 31, shares: 18, clicks: 140, engagementRate: 4.4 }),
+  analyticsPost('hp4', 'linkedin', 'text', (showcase ? 'We are hiring a video editor' : 'We are hiring a dental hygienist'), 17, { impressions: 3900, reach: 2600, likes: 96, comments: 12, shares: 9, clicks: 210, engagementRate: 3.0 }),
   analyticsPost('hp5', 'facebook', 'video', 'How we keep every visit pain-free', 22, { impressions: 7400, reach: 5100, views: 5200, likes: 300, comments: 27, shares: 22, engagementRate: 4.7 }),
 ];
 
@@ -109,8 +114,8 @@ const seed = {
         { platform: 'linkedin', postCount: 4, impressions: 3900, reach: 1900, likes: 100, comments: 22, shares: 10, saves: 10, clicks: 210, views: 0 },
       ],
       ads: [
-        ad('d1', 'New patient offer: free whitening consult', { impressions: 41000, reach: 26000, clicks: 1240, spend: 612.4, conversions: 38 }),
-        ad('d2', 'Saturday appointments', { impressions: 18500, reach: 12100, clicks: 410, spend: 210, conversions: 11 }),
+        ad('d1', (showcase ? 'AI workshop registration' : 'New patient offer: free whitening consult'), { impressions: 41000, reach: 26000, clicks: 1240, spend: 612.4, conversions: 38 }),
+        ad('d2', (showcase ? 'Saturday workshops' : 'Saturday appointments'), { impressions: 18500, reach: 12100, clicks: 410, spend: 210, conversions: 11 }),
         ad('d3', 'Invisalign explainer video', { impressions: 9000, reach: 7000, clicks: 150, spend: 95.5, conversions: 2 }, 'paused'),
       ],
       responseTime: { summary: { sampleSize: 40, medianSeconds: 260, p90Seconds: 5400, fastestSeconds: 12, slowestSeconds: 61000 }, histogram },
@@ -122,13 +127,13 @@ const seed = {
       comments: {
         hp1: [
           comment('k1', 'Love this, so helpful!', 2, 'Maya R.'),
-          comment('k2', 'Best dentist in town, the team is amazing', 2, 'Sam T.'),
-          comment('k3', 'Thank you Maya, glad it helped!', 1, 'Harbour Dental', true),
+          comment('k2', (showcase ? 'I tried the workflow and it worked' : 'Best dentist in town, the team is amazing'), 2, 'Sam T.'),
+          comment('k3', 'Thank you Maya, glad it helped!', 1, label(workspaceName), true),
           comment('k4', 'Waited 40 minutes last time, really frustrating', 3, 'Jo L.'),
         ],
         hp3: [
           comment('k5', 'Finally! Saturdays are perfect for us', 11, 'Priya N.'),
-          comment('k6', 'Do you take new patients?', 10, 'Alex D.'),
+          comment('k6', (showcase ? 'Are there seats left?' : 'Do you take new patients?'), 10, 'Alex D.'),
           comment('k7', 'Great news, thanks', 10, 'Chris M.'),
         ],
       },
@@ -153,8 +158,8 @@ const seed = {
 
 // The queue and the calendar (GET /posts), best time and the composer: routes the test fixture leaves out.
 const queue = [
-  { _id: 'q_h1', profileId: H, status: 'scheduled', content: 'Back-to-school check-ups: book before the rush', scheduledFor: ahead(2, 9), platforms: [{ platform: 'instagram', status: 'scheduled' }, { platform: 'facebook', status: 'scheduled' }] },
-  { _id: 'q_h2', profileId: H, status: 'scheduled', content: 'Ask the dentist: your questions, answered live', scheduledFor: ahead(5, 18), platforms: [{ platform: 'instagram', status: 'scheduled' }] },
+  { _id: 'q_h1', profileId: H, status: 'scheduled', content: (showcase ? 'New video on AI assistants' : 'Back-to-school check-ups: book before the rush'), scheduledFor: ahead(2, 9), platforms: [{ platform: 'instagram', status: 'scheduled' }, { platform: 'facebook', status: 'scheduled' }] },
+  { _id: 'q_h2', profileId: H, status: 'scheduled', content: (showcase ? 'Building a social inbox live' : 'Ask the dentist: your questions, answered live'), scheduledFor: ahead(5, 18), platforms: [{ platform: 'instagram', status: 'scheduled' }] },
   { _id: 'q_h3', profileId: H, status: 'failed', content: 'Team photo day', scheduledFor: ago(1, 12), platforms: [{ platform: 'linkedin', status: 'failed', error: 'Image too large for LinkedIn' }] },
   { _id: 'q_h4', profileId: H, status: 'draft', content: 'Halloween candy: what to know (draft)', platforms: [{ platform: 'instagram', status: 'draft' }] },
   ...harbourPosts.map((p) => ({ _id: `q_${p._id}`, profileId: H, status: 'published', content: p.content, publishedAt: p.publishedAt, platforms: [{ platform: p.platform, status: 'published' }] })),
@@ -219,7 +224,7 @@ const front = createServer(async (req, res) => {
 });
 await new Promise((r) => front.listen(0, '127.0.0.1', r));
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || (showcase ? 0 : 3000);
 const HOST = '127.0.0.1';
 const dir = mkdtempSync(join(tmpdir(), 'white-label-demo-'));
 writeFileSync(join(dir, 'clients.json'), JSON.stringify(CLIENTS, null, 2));
@@ -233,4 +238,13 @@ Object.assign(process.env, {
   DEMO_MODE: '1',
 });
 const { default: app } = await import('../server.js');
-app.listen(PORT, HOST, () => console.log(`Demo (made-up data, no Zernio calls) → http://${HOST}:${PORT}`));
+const server = app.listen(Number(PORT), HOST, () => {
+  const url = `http://${HOST}:${server.address().port}/w/${H}/inbox${showcase ? '/mail/google' : ''}`;
+  console.log('Demo (made-up data, no Zernio calls) → ' + url);
+  if (process.platform === 'win32' && (process.argv.includes('--open-inbox') || process.argv.includes('--open-showcase'))) {
+    import('node:child_process').then(({spawn}) => {
+      spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], {windowsHide:true,stdio:'ignore'})
+        .on('error', () => console.log('Open the demo link above.'));
+    });
+  }
+});

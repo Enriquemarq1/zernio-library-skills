@@ -4,6 +4,7 @@ import {
   listConversations, messagesPage, mergeMessages, markConversationRead, createConversation,
   newThreadRule, ZernioError,
 } from './adapter.js';
+import { tabs as mailTabs } from './email-view.js';
 import { reply, reconcile, newAttemptKey } from './service.js';
 import { workspaceAccounts, assertAccount, accountIdOf, AccessDenied } from './tenancy.js';
 
@@ -33,6 +34,7 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
     const client = findClient(req, res);
     if (!client) return;
     const channel = String(req.query.ch || '');
+    const fromCursor=client.personalInbox && typeof req.query.page==='string' ? req.query.page.slice(0,3000) : undefined;
     let accts, listErr = null, list = { items: [], failedAccounts: [], skippedAccounts: [], truncated: false };
     try {
       accts = (await workspaceAccounts(client.profileId)).filter((a) => MESSAGING.has(a.platform));
@@ -43,7 +45,7 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
     const ids = new Set(accts.filter((a) => !channel || a.platform === channel).map(accountIdOf));
     if (!listErr && ids.size) {
       try {
-        list = await listConversations({ profileId: client.profileId, accountIds: ids });
+        list = await listConversations({ profileId: client.profileId, accountIds: ids, ...(client.personalInbox ? {maxPages:2,fromCursor,accountId:channel && ids.size===1?[...ids][0]:undefined} : {}) });
       } catch (e) {
         listErr = `Couldn't load conversations (${e.status || ''} ${e.message})`.trim();
       }
@@ -79,11 +81,11 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
     const unread = convos.filter((c) => c.unreadCount > 0).length;
     const channels = [...new Set(accts.map((a) => a.platform))];
 
-    const threadHref = (c) => `${base(client)}?c=${encodeURIComponent(c.id)}&a=${encodeURIComponent(c.accountId)}${channel ? `&ch=${encodeURIComponent(channel)}` : ''}`;
+    const threadHref = (c) => `${base(client)}?c=${encodeURIComponent(c.id)}&a=${encodeURIComponent(c.accountId)}${channel ? `&ch=${encodeURIComponent(channel)}` : ''}${fromCursor ? `&page=${encodeURIComponent(fromCursor)}` : ''}`;
     const threadRow = (c) => `<a class="thread${c.unreadCount ? ' unread' : ''}" href="${esc(threadHref(c))}"
         ${open && c.id === open.id && c.accountId === open.accountId ? 'aria-current="true"' : ''}>
         <span class="av">
-          ${c.participantPicture ? `<img src="${esc(c.participantPicture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
+          ${client.personalInbox ? esc((c.participantName||'?').charAt(0).toUpperCase()) : c.participantPicture ? `<img src="${esc(c.participantPicture)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
           <span class="badge">${plogo(c.platform, 'plogo-sm')}</span>
         </span>
         <span style="min-width:0">
@@ -114,11 +116,15 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
       </div>`;
     };
 
-    const channelChips = channels.length > 1 ? `<div class="row row-wrap" style="gap:var(--s2);margin-bottom:var(--s3)">
-        <a class="btn btn-${channel ? 'ghost' : 'secondary'} btn-sm" href="${base(client)}">All</a>
+    const mail = mailTabs(client);
+    const channelChips = channels.length > 1 || mail ? `<div class="row row-wrap" style="gap:var(--s2);margin-bottom:var(--s3)">
+        <a class="btn btn-${channel ? 'ghost' : 'secondary'} btn-sm" href="${base(client)}">${mail ? 'Social inbox' : 'All'}</a>
+        ${mail}
         ${channels.map((p) => `<a class="btn btn-${channel === p ? 'secondary' : 'ghost'} btn-sm" href="${base(client)}?ch=${encodeURIComponent(p)}">${plogo(p, 'plogo-sm')} ${esc(platformName(p))}</a>`).join('')}
       </div>` : '';
 
+    const pageLink=(cursor,text)=>`<a class="btn btn-ghost btn-sm" href="${base(client)}?ch=${encodeURIComponent(channel)}&amp;page=${encodeURIComponent(cursor)}">${text}</a>`;
+    const paging=client.personalInbox ? (fromCursor?pageLink('','Newest'):'')+(list.nextCursor?pageLink(list.nextCursor,'Older →'):'') : '';
     const notes = [
       listErr ? note('danger', 'Inbox not loaded', listErr) : '',
       list.failedAccounts.length ? note('warn', `${plural(list.failedAccounts.length, 'account')} could not be read`,
@@ -126,7 +132,7 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
       list.skippedAccounts?.length ? note('warn', `${plural(list.skippedAccounts.length, 'account')} not included by Zernio`,
         list.skippedAccounts.map((k) => `${byId.get(k.accountId)?.username || k.accountId} (${platformName(k.platform || byId.get(k.accountId)?.platform || '')})`).join(' · ') +
         ' — Zernio skipped these in the conversation list (channel not supported there, or the account is not enabled for the inbox). Their threads are not shown here.') : '',
-      list.truncated ? note('info', 'Showing the most recent pages', 'Older conversations exist beyond what this page loaded.') : '',
+      list.truncated && !client.personalInbox ? note('info', 'Showing the most recent pages', 'Older conversations exist beyond what this page loaded.') : '',
       shownAttempt?.state === 'accepted' ? note('ok', 'Reply accepted', 'Zernio accepted it. Delivery is confirmed separately where the platform reports it.') : '',
       shownAttempt?.state === 'failed' ? note('danger', 'Reply not sent', shownAttempt.error || '') : '',
       shownAttempt?.state === 'unknown' ? note('warn', 'Outcome unknown', 'Zernio did not confirm or reject this reply. Use “Check again” — do not resend until it is settled.') : '',
@@ -163,7 +169,7 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
               <input type="hidden" name="key" value="${esc(newAttemptKey())}">
               <label class="sr-only" for="reply-box" style="position:absolute;left:-9999px">Reply message</label>
               <input class="input" id="reply-box" name="message" required maxlength="${MAX_TEXT}" autocomplete="off" placeholder="Reply…">
-              <button class="btn btn-primary" type="submit">${icon('send', 16)} Send</button>
+              <button class="btn btn-primary" type="submit">${icon('send', 16)} ${client.personalInbox ? 'Send reply' : 'Send'}</button>
             </form>
             <p class="idx" style="margin-top:var(--s2)">Replies go out on ${esc(platformName(open.platform))} from this thread's account. Platform messaging windows still apply.</p>
           </div>
@@ -171,7 +177,7 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
       : `<div class="convo"><div class="convo-empty">${empty('Select a conversation',
           convos.length ? 'Pick a thread to read it and reply. Opening a thread does not send a read receipt.' : 'Nothing has come in for this client yet.')}</div></div>`;
 
-    const newThread = accts.length ? `<details class="card" style="margin-top:var(--s6)"><summary class="card-body" style="cursor:pointer">Start a new conversation</summary>
+    const newThread = accts.length && !client.personalInbox ? `<details class="card" style="margin-top:var(--s6)"><summary class="card-body" style="cursor:pointer">Start a new conversation</summary>
         <form class="card-body" method="post" action="${base(client)}/new" data-once>
           <input type="hidden" name="key" value="${esc(newAttemptKey())}">
           <div class="field"><label for="nt-acct">From</label>
@@ -192,13 +198,13 @@ export default function inboxRoutes(app, { store, findClient, workspaceShell, v 
       tab: 'inbox',
       counts: { inbox: unread || convos.length },
       subtitle: `${plural(convos.length, 'conversation')}${unread ? ` · ${num(unread)} unread` : ''} · refreshes when you reload`,
-      body: `${notes}${channelChips}
+      body: `${notes}${channelChips}${!convos.length ? paging : ''}
         ${convos.length || open
           ? `<div class="inbox">
               <div class="inbox-list">
                 <div class="inbox-list-head row"><span class="label">Conversations</span><div class="spacer"></div>
                   <a class="idx" href="${esc(req.originalUrl)}">Refresh</a></div>
-                ${convos.map(threadRow).join('')}
+                ${convos.map(threadRow).join('')}${paging}
               </div>
               ${pane}
             </div>`

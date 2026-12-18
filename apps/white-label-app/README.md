@@ -1,5 +1,7 @@
 # White-label app
 
+**Connect Gmail or Outlook** · [Start here](START%20HERE.md). Open inbox.cmd or npm run inbox starts a private session with your own Zernio profile. Open sample dashboard.cmd or npm run demo runs the fictional social dashboard separately.
+
 A finished white-label social media portal for agencies, built on [Zernio](https://zernio.com)'s API. Your agency's name and logo on every page; each client gets an isolated workspace, a branded connect link and a report with only your brand on it.
 
 This is the app built in the video series, as it stands at the end of Part 3. Clone it, or read it next to the skills ([`white-label-blueprint`](../../.claude/skills/white-label-blueprint/SKILL.md), then [`white-label-client-report`](../../.claude/skills/white-label-client-report/SKILL.md), then [`white-label-automations`](../../.claude/skills/white-label-automations/SKILL.md)) and paste the stages into your own app.

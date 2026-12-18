@@ -6,6 +6,8 @@ import { openStore } from './inbox/store.js';
 import { workspaceAccounts, accountIdOf, assertAccount, AccessDenied } from './inbox/tenancy.js';
 import { webhookHandler, drainEvents } from './inbox/webhooks.js';
 import inboxRoutes from './inbox/routes.js';
+import registerMail from './inbox/email-routes.js';
+import { cards as mailboxCards } from './inbox/email-view.js';
 import reportRoutes from './report/routes.js';
 import automationRoutes from './automations/routes.js';
 import { accountHealth } from './inbox/adapter.js';
@@ -22,6 +24,9 @@ import {
   calendar, monthLabel, postDate, metricTable, platformCellName, ranked, zcard, engagementRate,
 } from './views.js';
 
+// The desk and the agency portal share routes, views and navigation. A desk instance
+// is pinned to one verified profile and has its own short-lived cache and inbox.
+export function createPortal(desk = null) {
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 // Long cache is safe only because the stylesheet link carries ?v=<mtime>,
@@ -33,6 +38,7 @@ const FILE = process.env.CLIENTS_FILE ? pathToFileURL(process.env.CLIENTS_FILE) 
 // No clients.json yet = no workspaces: the dashboard shows its empty state and points at clients.example.json.
 // Adding a client from the dashboard creates the file.
 const clients = () => {
+  if (desk) return [desk.client];
   let raw;
   try {
     raw = readFileSync(FILE, 'utf8');
@@ -48,24 +54,24 @@ const clients = () => {
 };
 const save = (list) => writeFileSync(FILE, JSON.stringify(list, null, 2) + '\n');
 // Every workspace route runs with that workspace's own key and platform list (workspace.js).
-app.use(['/w/:profileId', '/c/:profileId', '/connect/:profileId', '/api/w/:profileId'], bindWorkspace(clients));
+if (!desk) app.use(['/w/:profileId', '/c/:profileId', '/connect/:profileId', '/api/w/:profileId'], bindWorkspace(clients));
 const PLATFORMS = [['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['linkedin', 'LinkedIn']];
 const lastPost = new Map();
 const events = [];
 const needsReconnect = new Set();
 // Durable inbox state (sends, webhook events, message cache, connect intents). INBOX_DB=:memory: in tests.
-const store = openStore();
+const store = openStore(desk ? ':memory:' : undefined);
 let draining = null;
 const kickWorker = () => {
   draining ??= drainEvents({ store, clients }).catch((e) => console.error('inbox worker:', e.message)).finally(() => (draining = null));
   return draining;
 };
 // Boot-time resume + a slow sweep: anything persisted but unprocessed (crash, restart) gets processed.
-export function startInboxWorker() {
+function startInboxWorker() {
   kickWorker();
   setInterval(kickWorker, 15000).unref();
 }
-export const _inbox = { store, kickWorker };
+const _inbox = { store, kickWorker };
 
 const safeAccounts = (profileId) =>
   listAccounts(profileId).then(
@@ -78,7 +84,7 @@ const connectLink = (profileId) =>
 
 /* ============================================================ client workspace */
 // One shell for all four tabs. Each tab owns its own data fetch.
-const workspaceShell = ({ client, tab, subtitle, actions = '', body, counts = {} }) =>
+const workspaceShell = desk?.render || (({ client, tab, subtitle, actions = '', body, counts = {} }) =>
   shell({
     title: client.name,
     subtitle,
@@ -89,7 +95,7 @@ const workspaceShell = ({ client, tab, subtitle, actions = '', body, counts = {}
     tabsFor: client.profileId,
     actions,
     body,
-  });
+  }));
 
 const findClient = (req, res) => {
   const c = clients().find((x) => x.profileId === req.params.profileId);
@@ -110,9 +116,10 @@ app.get('/w/:profileId/connections', async (req, res) => {
   const extras = list.map((a) => a.platform).filter((p) => !ALL_PLATFORMS.includes(p));
   // A workspace limited to some platforms shows only those, connected or not.
   const only = platformsOf(client);
-  const grid = only || [...ALL_PLATFORMS, ...new Set(extras)];
-  const live = list.length;
-  const dead = list.filter((a) => needsReconnect.has(a._id)).length;
+  const grid = (only || [...ALL_PLATFORMS, ...new Set(extras)]).filter(p => !['google','microsoft'].includes(p));
+  const platformAccounts = list.filter(a => grid.includes(a.platform));
+  const live = platformAccounts.length;
+  const dead = platformAccounts.filter((a) => needsReconnect.has(a._id)).length;
   // Messaging readiness is checked, not assumed: token validity alone does not mean inbound works.
   const MSG = new Set(['instagram', 'facebook', 'whatsapp', 'phone', 'sms', 'telegram']);
   const health = await Promise.all(list.filter((a) => MSG.has(a.platform)).map((a) =>
@@ -155,6 +162,7 @@ app.get('/w/:profileId/connections', async (req, res) => {
           </div>`,
           true
         )}
+        ${mailboxCards(client)}
         ${section(
           'Platforms',
           error
@@ -683,6 +691,7 @@ app.get('/w/:profileId/analytics', async (req, res) => {
 /* --- Inbox ---------------------------------------------------------------- */
 // Lives in inbox/routes.js: server-side workspace scoping, paginated list/history, explicit read receipts,
 // idempotent replies with honest pending/accepted/failed/unknown states, and new-thread rules per channel.
+if (!desk) registerMail(app, { findClient, workspaceShell });
 inboxRoutes(app, {
   store,
   findClient,
@@ -1364,6 +1373,13 @@ app.use((err, req, res, _next) => {
   );
 });
 
+return {app,_inbox,startInboxWorker};
+}
+
+// Importing the workspace factory must never open the agency database.
+const instance = new URL(import.meta.url).searchParams.has('factory') ? {} : createPortal();
+export const {startInboxWorker,_inbox}=instance;
+const app=instance.app;
 export default app;
 
 // Listen only when run directly (tests import the app and bind an ephemeral port).
